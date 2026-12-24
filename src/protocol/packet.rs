@@ -66,7 +66,11 @@ impl AdbHeader {
         }
 
         let read = |offset: usize| {
-            u32::from_le_bytes(bytes[offset..offset + 4].try_into().expect("four-byte field"))
+            u32::from_le_bytes(
+                bytes[offset..offset + 4]
+                    .try_into()
+                    .expect("four-byte field"),
+            )
         };
 
         let header = Self {
@@ -206,8 +210,7 @@ mod tests {
 
     #[test]
     fn rejects_payload_checksum_mismatch() {
-        let packet = AdbPacket::new(WRTE, 1, 2, b"hello".to_vec())
-            .expect("packet should be valid");
+        let packet = AdbPacket::new(WRTE, 1, 2, b"hello".to_vec()).expect("packet should be valid");
         let mut encoded = packet.encode().expect("encoding should succeed");
         *encoded.last_mut().expect("payload is non-empty") ^= 0x01;
 

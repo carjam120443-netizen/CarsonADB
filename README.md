@@ -1,23 +1,25 @@
 # CarsonADB
 
-A Rust-based, ADB-compatible command-line client.
+CarsonADB is an experimental Rust-based ADB-compatible Android device client.
 
-CarsonADB is intended to communicate with Android devices through the Android Debug Bridge (ADB) protocol. It does **not** replace Android's `adbd` daemon and does not grant root access.
+The project currently ships a Windows desktop application and a command-line scaffold. It is designed to communicate with Android's existing `adbd` service; it does **not** replace `adbd`, grant root access, or bypass Android security.
 
-## Current status
+## Windows desktop app
 
-**Early foundation / protocol scaffolding.** The project currently includes:
+The desktop interface is built with [egui](https://github.com/emilk/egui).
 
-- A command-line interface with `version`, `devices`, and `shell` command scaffolds.
-- ADB packet header encoding and decoding.
-- Packet checksum and magic validation.
-- Unit tests for packet serialization.
+To install a Windows build:
 
-USB discovery, host/device connection negotiation, authentication, and shell services are not implemented yet. Consequently, `devices` and `shell` explain that their transport backends are still under development rather than pretending to communicate with a phone.
+1. Open the repository's **Actions** tab.
+2. Select the latest **Build Windows Installer** run.
+3. Download the `CarsonADB-Windows-x64-Installer` artifact.
+4. Run `CarsonADB-Setup-0.1.0-x64.exe`.
 
-## Build
+The installer adds CarsonADB to the Start Menu and offers an optional desktop shortcut.
 
-Install a current stable Rust toolchain, then run:
+## Build from source
+
+Install stable Rust, then run:
 
 ```sh
 cargo build
@@ -26,20 +28,39 @@ cargo run -- version
 cargo run -- devices
 ```
 
+Build the desktop application:
+
+```sh
+cargo run --bin carsonadb-app
+```
+
+Build the Windows desktop executable:
+
+```powershell
+cargo build --release --target x86_64-pc-windows-msvc --bin carsonadb-app
+```
+
+## Current implementation status
+
+- Desktop application shell and device-manager interface.
+- ADB packet header encoding and decoding.
+- Packet checksum and magic validation.
+- CLI scaffolding for version, devices, and shell.
+- Windows x64 installer pipeline using Inno Setup.
+
+USB device discovery, ADB host negotiation, authentication, and shell services are not implemented yet. The desktop UI reports this honestly and does not display fake device results.
+
 ## Planned milestones
 
-1. Implement host-side USB device discovery.
-2. Implement ADB transport selection and connection negotiation.
+1. Implement USB device discovery.
+2. Implement ADB transport negotiation and authentication.
 3. Implement authenticated shell service support.
 4. Add device information and battery diagnostics.
 5. Add safe package-management and reboot commands.
 
-## Design notes
+## Security
 
-- Keep protocol framing separate from USB and command implementations.
-- Treat device-provided data as untrusted input.
-- Never assume that an ADB shell has root privileges.
-- Do not bypass Android security, device authorization, or verified boot.
+CarsonADB follows Android's normal ADB authorization model. It does not attempt to bypass device authorization, verified boot, or privilege boundaries.
 
 ## License
 

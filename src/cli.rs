@@ -23,7 +23,7 @@ pub enum Command {
     /// Open an ADB shell on a connected device.
     Shell {
         /// Optional command to execute after the shell service is implemented.
-        #[arg(trailing_var_arg = true)]
+        #[arg(trailing_var_arg = true, num_args = 0..)]
         command: Vec<String>,
     },
 }

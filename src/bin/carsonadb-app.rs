@@ -1,4 +1,8 @@
+#[path = "../transport/mod.rs"]
+mod transport;
+
 use eframe::egui;
+use transport::{UsbDeviceInfo, scan_usb_devices};
 
 #[derive(Clone, Copy, PartialEq, Eq)]
 enum Page {
@@ -11,6 +15,8 @@ struct CarsonApp {
     page: Page,
     status: String,
     refresh_count: u32,
+    usb_devices: Vec<UsbDeviceInfo>,
+    usb_error: Option<String>,
     command: String,
     console_history: Vec<String>,
 }
@@ -19,8 +25,10 @@ impl Default for CarsonApp {
     fn default() -> Self {
         Self {
             page: Page::Devices,
-            status: "USB device discovery is not implemented yet.".to_owned(),
+            status: "USB discovery is ready. Press Refresh to scan the USB bus.".to_owned(),
             refresh_count: 0,
+            usb_devices: Vec::new(),
+            usb_error: None,
             command: String::new(),
             console_history: vec![
                 "CarsonADB console ready. Type 'help' to see available commands.".to_owned(),
@@ -30,6 +38,23 @@ impl Default for CarsonApp {
 }
 
 impl CarsonApp {
+    fn refresh_usb_devices(&mut self) {
+        self.refresh_count += 1;
+        match scan_usb_devices() {
+            Ok(devices) => {
+                let count = devices.len();
+                self.usb_devices = devices;
+                self.usb_error = None;
+                self.status = format!("USB scan complete. Found {count} USB device(s).");
+            }
+            Err(error) => {
+                self.usb_devices.clear();
+                self.usb_error = Some(error.to_string());
+                self.status = "USB scan failed. See the device list for details.".to_owned();
+            }
+        }
+    }
+
     fn run_command(&mut self) {
         let command = self.command.trim().to_owned();
         if command.is_empty() {
@@ -41,35 +66,51 @@ impl CarsonApp {
 
         let mut parts = command.split_whitespace();
         let name = parts.next().unwrap_or_default().to_ascii_lowercase();
-        let response = match name.as_str() {
-            "help" => Some(
-                "Built-in commands:\n  help       Show this help\n  clear      Clear console output\n  version    Show CarsonADB version\n  status     Show implementation status\n  devices    List USB devices (not implemented yet)\n  shell      Open an Android shell (not implemented yet)".to_owned(),
+        match name.as_str() {
+            "help" => self.console_history.push(
+                "Built-in commands:\n  help       Show this help\n  clear      Clear console output\n  version    Show CarsonADB version\n  status     Show implementation status\n  devices    Scan and list USB devices\n  shell      Explain shell availability".to_owned(),
             ),
             "clear" => {
                 self.console_history.clear();
-                self.console_history
-                    .push("Console cleared.".to_owned());
+                self.console_history.push("Console cleared.".to_owned());
                 return;
             }
-            "version" => Some(format!("CarsonADB v{}", env!("CARGO_PKG_VERSION"))),
-            "status" => Some(
-                "UI: ready | ADB packet framing: implemented | USB discovery: pending | ADB authentication: pending | shell: pending".to_owned(),
+            "version" => self.console_history.push(format!(
+                "CarsonADB v{}",
+                env!("CARGO_PKG_VERSION")
+            )),
+            "status" => self.console_history.push(
+                "UI: ready | USB enumeration: implemented | ADB interface detection: implemented | ADB transport/authentication: pending | shell: pending".to_owned(),
             ),
-            "devices" => Some(
-                "USB device discovery is not implemented yet; no device scan was performed."
-                    .to_owned(),
+            "devices" => {
+                self.refresh_usb_devices();
+                if let Some(error) = &self.usb_error {
+                    self.console_history.push(format!("USB scan error: {error}"));
+                } else if self.usb_devices.is_empty() {
+                    self.console_history
+                        .push("USB scan complete: no USB devices found.".to_owned());
+                } else {
+                    let lines: Vec<String> = self
+                        .usb_devices
+                        .iter()
+                        .map(|device| {
+                            format!(
+                                "{} | speed: {} | ADB interface: {}",
+                                device.display_name(),
+                                device.speed,
+                                if device.adb_interface { "yes" } else { "no" }
+                            )
+                        })
+                        .collect();
+                    self.console_history.extend(lines);
+                }
+            }
+            "shell" => self.console_history.push(
+                "Android shell is not available yet. USB enumeration works, but ADB transport and authentication must be implemented first.".to_owned(),
             ),
-            "shell" => Some(
-                "Android shell is not available yet. USB transport and ADB authentication must be implemented first."
-                    .to_owned(),
-            ),
-            _ => Some(format!(
+            _ => self.console_history.push(format!(
                 "Unknown CarsonADB command: '{name}'. Type 'help' for available commands."
             )),
-        };
-
-        if let Some(response) = response {
-            self.console_history.push(response);
         }
     }
 
@@ -107,24 +148,52 @@ impl CarsonApp {
         ui.add_space(12.0);
         ui.heading("Device manager");
         ui.label("Connect an Android device with USB debugging enabled.");
+        ui.weak("USB-A, USB-C, and adapter/cable combinations use the same USB device discovery.");
         ui.add_space(12.0);
 
         egui::Frame::group(ui.style()).show(ui, |ui| {
             ui.horizontal(|ui| {
-                ui.heading("Connected devices");
+                ui.heading("Detected USB devices");
                 ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
                     if ui.button("Refresh").clicked() {
-                        self.refresh_count += 1;
-                        self.status =
-                            "USB discovery is not implemented yet; no device scan was performed."
-                                .to_owned();
+                        self.refresh_usb_devices();
                     }
                 });
             });
             ui.add_space(8.0);
-            ui.label("No device list is available yet.");
+
+            if let Some(error) = &self.usb_error {
+                ui.colored_label(egui::Color32::LIGHT_RED, error);
+            } else if self.usb_devices.is_empty() {
+                ui.label("No USB devices listed. Press Refresh to scan.");
+            } else {
+                egui::ScrollArea::vertical()
+                    .id_salt("usb_device_list")
+                    .max_height(180.0)
+                    .show(ui, |ui| {
+                        for device in &self.usb_devices {
+                            ui.group(|ui| {
+                                ui.horizontal(|ui| {
+                                    ui.strong(device.display_name());
+                                    if device.adb_interface {
+                                        ui.colored_label(
+                                            egui::Color32::LIGHT_GREEN,
+                                            "ADB interface",
+                                        );
+                                    } else {
+                                        ui.weak("No ADB interface detected");
+                                    }
+                                });
+                                ui.label(format!(
+                                    "Bus {} · Address {} · Speed {}",
+                                    device.bus_number, device.address, device.speed
+                                ));
+                            });
+                        }
+                    });
+            }
             ui.weak(&self.status);
-            ui.label(format!("Refresh attempts: {}", self.refresh_count));
+            ui.label(format!("USB scans: {}", self.refresh_count));
         });
 
         ui.add_space(12.0);
@@ -141,11 +210,15 @@ impl CarsonApp {
                 ui.colored_label(egui::Color32::LIGHT_GREEN, "Implemented");
                 ui.end_row();
 
-                ui.label("USB device discovery");
-                ui.colored_label(egui::Color32::YELLOW, "In development");
+                ui.label("USB device enumeration");
+                ui.colored_label(egui::Color32::LIGHT_GREEN, "Implemented");
                 ui.end_row();
 
-                ui.label("ADB authentication");
+                ui.label("ADB interface detection");
+                ui.colored_label(egui::Color32::LIGHT_GREEN, "Implemented");
+                ui.end_row();
+
+                ui.label("ADB transport/authentication");
                 ui.colored_label(egui::Color32::YELLOW, "Not implemented");
                 ui.end_row();
 
@@ -167,7 +240,7 @@ impl CarsonApp {
             ui.horizontal(|ui| {
                 ui.heading("CarsonADB Console");
                 ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                    ui.weak("Built-in commands only");
+                    ui.weak("USB discovery commands");
                 });
             });
 
@@ -186,7 +259,7 @@ impl CarsonApp {
             ui.horizontal(|ui| {
                 let response = ui.add(
                     egui::TextEdit::singleline(&mut self.command)
-                        .hint_text("Type 'help'...")
+                        .hint_text("Type 'help' or 'devices'...")
                         .desired_width(f32::INFINITY),
                 );
                 if response.lost_focus() && ui.input(|input| input.key_pressed(egui::Key::Enter))
@@ -210,8 +283,11 @@ impl CarsonApp {
         ui.label("ADB utilities will appear here as their backends are implemented.");
         ui.add_space(12.0);
         ui.group(|ui| {
+            ui.label("USB device inspector");
+            ui.weak("USB descriptors and ADB interface presence are shown in Device Manager.");
+            ui.separator();
             ui.label("Device log viewer");
-            ui.weak("Waiting for USB transport and device selection.");
+            ui.weak("Waiting for ADB transport and device authorization.");
             ui.separator();
             ui.label("Package manager");
             ui.weak("Not implemented yet.");
@@ -227,8 +303,11 @@ impl CarsonApp {
         ui.label("CarsonADB application settings.");
         ui.add_space(12.0);
         ui.group(|ui| {
-            ui.label("ADB connection");
-            ui.weak("USB debugging transport: not implemented yet.");
+            ui.label("USB discovery");
+            ui.weak("Scans USB descriptors without claiming device interfaces.");
+            ui.separator();
+            ui.label("Cable compatibility");
+            ui.weak("USB connector shape is physical hardware and cannot reliably be identified from standard USB descriptors.");
             ui.separator();
             ui.label("Security");
             ui.weak("Device authorization will use Android's normal ADB approval flow.");
@@ -268,8 +347,8 @@ impl eframe::App for CarsonApp {
 fn main() -> eframe::Result<()> {
     let options = eframe::NativeOptions {
         viewport: egui::ViewportBuilder::default()
-            .with_inner_size([900.0, 720.0])
-            .with_min_inner_size([680.0, 560.0])
+            .with_inner_size([900.0, 760.0])
+            .with_min_inner_size([680.0, 600.0])
             .with_title("CarsonADB"),
         ..Default::default()
     };

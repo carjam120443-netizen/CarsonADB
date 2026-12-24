@@ -101,15 +101,15 @@ fn read_exact(
     endpoint: u8,
     mut bytes: &mut [u8],
 ) -> Result<(), String> {
-    while !bytes.is_empty() {
+    let mut offset = 0;
+    while offset < bytes.len() {
         let received = handle
-            .read_bulk(endpoint, bytes, USB_TIMEOUT)
+            .read_bulk(endpoint, &mut bytes[offset..], USB_TIMEOUT)
             .map_err(|error| format!("ADB USB read failed: {error}"))?;
         if received == 0 {
             return Err("ADB USB read returned zero bytes.".to_owned());
         }
-        let (_, remaining) = std::mem::take(&mut bytes).split_at_mut(received);
-        bytes = remaining;
+        offset += received;
     }
     Ok(())
 }

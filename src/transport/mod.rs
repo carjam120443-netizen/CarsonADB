@@ -44,7 +44,9 @@ impl fmt::Display for TransportError {
     fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
             Self::NotImplemented => write!(formatter, "USB transport backend is not implemented"),
-            Self::Connection(message) => write!(formatter, "transport connection failed: {message}"),
+            Self::Connection(message) => {
+                write!(formatter, "transport connection failed: {message}")
+            }
         }
     }
 }

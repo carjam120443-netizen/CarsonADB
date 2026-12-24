@@ -1,4 +1,6 @@
-//! USB device discovery for the CarsonADB host.
+//! USB device discovery and ADB transport for the CarsonADB host.
+
+pub mod adb_usb;
 
 use std::fmt;
 

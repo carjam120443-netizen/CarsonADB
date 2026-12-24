@@ -1,7 +1,10 @@
+#[path = "../protocol/mod.rs"]
+mod protocol;
 #[path = "../transport/mod.rs"]
 mod transport;
 
 use eframe::egui;
+use transport::adb_usb::{AdbUsbState, connect_and_handshake};
 use transport::{UsbDeviceInfo, scan_usb_devices};
 
 #[derive(Clone, Copy, PartialEq, Eq)]
@@ -17,6 +20,7 @@ struct CarsonApp {
     refresh_count: u32,
     usb_devices: Vec<UsbDeviceInfo>,
     usb_error: Option<String>,
+    connection_status: String,
     command: String,
     console_history: Vec<String>,
 }
@@ -29,6 +33,7 @@ impl Default for CarsonApp {
             refresh_count: 0,
             usb_devices: Vec::new(),
             usb_error: None,
+            connection_status: "No ADB connection attempted.".to_owned(),
             command: String::new(),
             console_history: vec![
                 "CarsonADB console ready. Type 'help' to see available commands.".to_owned(),
@@ -51,6 +56,24 @@ impl CarsonApp {
                 self.usb_devices.clear();
                 self.usb_error = Some(error.to_string());
                 self.status = "USB scan failed. See the device list for details.".to_owned();
+            }
+        }
+    }
+
+    fn connect_usb_device(&mut self, bus_number: u8, address: u8) {
+        self.connection_status = format!("Connecting to USB bus {bus_number}, address {address}...");
+        match connect_and_handshake(bus_number, address) {
+            Ok(result) => {
+                let label = match result.state {
+                    AdbUsbState::Connected => "CONNECTED",
+                    AdbUsbState::Unauthorized => "UNAUTHORIZED",
+                };
+                self.connection_status = format!("{label}: {}", result.message);
+                self.console_history.push(self.connection_status.clone());
+            }
+            Err(error) => {
+                self.connection_status = format!("CONNECTION FAILED: {error}");
+                self.console_history.push(self.connection_status.clone());
             }
         }
     }
@@ -80,7 +103,7 @@ impl CarsonApp {
                 env!("CARGO_PKG_VERSION")
             )),
             "status" => self.console_history.push(
-                "UI: ready | USB enumeration: implemented | ADB interface detection: implemented | ADB transport/authentication: pending | shell: pending".to_owned(),
+                "UI: ready | USB enumeration: implemented | ADB CNXN handshake: implemented | AUTH key signing: pending | shell: pending".to_owned(),
             ),
             "devices" => {
                 self.refresh_usb_devices();
@@ -106,7 +129,7 @@ impl CarsonApp {
                 }
             }
             "shell" => self.console_history.push(
-                "Android shell is not available yet. USB enumeration works, but ADB transport and authentication must be implemented first.".to_owned(),
+                "ADB USB handshake is available from the device Connect button. RSA AUTH signing and shell streams are still pending.".to_owned(),
             ),
             _ => self.console_history.push(format!(
                 "Unknown CarsonADB command: '{name}'. Type 'help' for available commands."
@@ -171,6 +194,7 @@ impl CarsonApp {
                     .id_salt("usb_device_list")
                     .max_height(180.0)
                     .show(ui, |ui| {
+                        let mut connect_target = None;
                         for device in &self.usb_devices {
                             ui.group(|ui| {
                                 ui.horizontal(|ui| {
@@ -180,6 +204,9 @@ impl CarsonApp {
                                             egui::Color32::LIGHT_GREEN,
                                             "ADB interface",
                                         );
+                                        if ui.button("Connect").clicked() {
+                                            connect_target = Some((device.bus_number, device.address));
+                                        }
                                     } else {
                                         ui.weak("No ADB interface detected");
                                     }
@@ -190,10 +217,16 @@ impl CarsonApp {
                                 ));
                             });
                         }
+                        if let Some((bus, address)) = connect_target {
+                            self.connect_usb_device(bus, address);
+                        }
                     });
             }
             ui.weak(&self.status);
             ui.label(format!("USB scans: {}", self.refresh_count));
+            ui.separator();
+            ui.label("ADB connection");
+            ui.label(&self.connection_status);
         });
 
         ui.add_space(12.0);

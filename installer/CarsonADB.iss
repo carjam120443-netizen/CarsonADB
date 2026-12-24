@@ -8,7 +8,9 @@ AppId={{B04C8D1A-9C70-4E55-8A1E-8D1F5B9E2C31}
 AppName={#MyAppName}
 AppVersion={#MyAppVersion}
 AppPublisher={#MyAppPublisher}
-DefaultDirName={autopf}\CarsonADB
+; Install only for the current Windows user; no administrator approval required.
+PrivilegesRequired=lowest
+DefaultDirName={localappdata}\Programs\CarsonADB
 DefaultGroupName=CarsonADB
 DisableProgramGroupPage=yes
 OutputDir=..\dist
